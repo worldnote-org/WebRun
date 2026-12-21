@@ -1,12 +1,18 @@
 .vscode/**
 .vscode-test/**
-# out/**
+.github/**
+out/**
 node_modules/**
 src/**
+scripts/**
+images/icon.svg
 .gitignore
 .yarnrc
 esbuild.js
 vsc-extension-quickstart.md
+CONTRIBUTING.md
+CODE_OF_CONDUCT.md
+package-lock.json
 **/tsconfig.json
 **/eslint.config.mjs
 **/*.map

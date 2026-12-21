@@ -1,12 +1,17 @@
 /**
  * WebRun - Live Server
- * Custom live server with auto-refresh using VS Code's Simple Browser
+ * Custom live server with auto-refresh for static HTML projects
  */
 
 import * as vscode from 'vscode';
 import * as http from 'http';
 import * as fs from 'fs';
 import * as path from 'path';
+import * as crypto from 'crypto';
+import type { Duplex } from 'stream';
+
+const MAX_PORT_RETRIES = 20;
+const RELOAD_DEBOUNCE_MS = 150;
 
 const MIME_TYPES: Record<string, string> = {
   '.html': 'text/html',
@@ -36,50 +41,96 @@ const MIME_TYPES: Record<string, string> = {
 const LIVE_RELOAD_SCRIPT = `
 <script>
   (function() {
-    const ws = new WebSocket('ws://' + location.host + '/__webrun_ws');
+    var ws = new WebSocket('ws://' + location.host + '/__webrun_ws');
     ws.onmessage = function(event) {
       if (event.data === 'reload') {
         location.reload();
       }
     };
-    ws.onclose = function() {
-      // Try to reconnect after 1 second
-      setTimeout(function() {
-        location.reload();
-      }, 1000);
-    };
   })();
 </script>
 `;
 
+/**
+ * Resolve a requested URL path safely inside rootPath.
+ * Returns null if the path escapes rootPath or is malformed.
+ */
+export function resolveSafePath(rootPath: string, rawUrl: string): string | null {
+  const urlWithoutQuery = rawUrl.split('?')[0];
+  let decodedPath: string;
+  try {
+    decodedPath = decodeURIComponent(urlWithoutQuery);
+  } catch {
+    return null;
+  }
+
+  const normalizedUrl = decodedPath === '/' ? '/index.html' : decodedPath;
+  const relativeRequest = normalizedUrl.replace(/\\/g, '/').replace(/^\/+/, '');
+  const resolvedRoot = path.resolve(rootPath);
+  const resolvedFile = path.resolve(resolvedRoot, relativeRequest);
+  const rel = path.relative(resolvedRoot, resolvedFile);
+
+  if (rel.startsWith('..') || path.isAbsolute(rel)) {
+    return null;
+  }
+  return resolvedFile;
+}
+
 export class LiveServer {
   private server: http.Server | null = null;
-  private wsClients: Set<any> = new Set();
+  private wsClients: Set<Duplex> = new Set();
   private rootPath: string;
   private port: number;
   private fileWatcher: vscode.FileSystemWatcher | null = null;
+  private reloadTimer: NodeJS.Timeout | undefined;
   private isRunning: boolean = false;
 
   constructor(rootPath: string, port: number = 5500) {
-    this.rootPath = rootPath;
+    this.rootPath = path.resolve(rootPath);
     this.port = port;
   }
 
   /**
-   * Start the live server
+   * Start the live server on loopback, retrying subsequent ports on EADDRINUSE.
    */
   async start(activeFile?: string): Promise<string> {
     if (this.isRunning) {
       await this.stop();
     }
 
+    const basePort = this.port;
+    let lastError: unknown;
+
+    for (let attempt = 0; attempt <= MAX_PORT_RETRIES; attempt++) {
+      const candidatePort = basePort + attempt;
+      try {
+        await this.listenOnPort(candidatePort);
+        this.port = candidatePort;
+        this.isRunning = true;
+        this.setupFileWatcher();
+
+        const file = (activeFile || 'index.html').replace(/\\/g, '/').replace(/^\/+/, '');
+        return `http://127.0.0.1:${this.port}/${file}`;
+      } catch (err) {
+        const nodeErr = err as NodeJS.ErrnoException;
+        if (nodeErr.code === 'EADDRINUSE' && attempt < MAX_PORT_RETRIES) {
+          lastError = err;
+          continue;
+        }
+        throw err;
+      }
+    }
+
+    throw lastError ?? new Error(`No available port found starting at ${basePort}`);
+  }
+
+  private listenOnPort(port: number): Promise<void> {
     return new Promise((resolve, reject) => {
-      this.server = http.createServer((req, res) => {
+      const server = http.createServer((req, res) => {
         this.handleRequest(req, res);
       });
 
-      // Setup WebSocket for live reload
-      this.server.on('upgrade', (request, socket, head) => {
+      server.on('upgrade', (request, socket) => {
         if (request.url === '/__webrun_ws') {
           this.handleWebSocketUpgrade(request, socket);
         } else {
@@ -87,24 +138,16 @@ export class LiveServer {
         }
       });
 
-      this.server.on('error', (err: NodeJS.ErrnoException) => {
-        if (err.code === 'EADDRINUSE') {
-          // Port in use, try next port
-          this.port++;
-          this.server?.close();
-          this.start(activeFile).then(resolve).catch(reject);
-        } else {
-          reject(err);
-        }
-      });
+      const onError = (err: Error) => {
+        server.close();
+        reject(err);
+      };
 
-      this.server.listen(this.port, () => {
-        this.isRunning = true;
-        this.setupFileWatcher();
-        
-        const file = activeFile || 'index.html';
-        const url = `http://localhost:${this.port}/${file}`;
-        resolve(url);
+      server.once('error', onError);
+      server.listen(port, '127.0.0.1', () => {
+        server.removeListener('error', onError);
+        this.server = server;
+        resolve();
       });
     });
   }
@@ -113,29 +156,28 @@ export class LiveServer {
    * Handle HTTP requests
    */
   private handleRequest(req: http.IncomingMessage, res: http.ServerResponse): void {
-    let urlPath = req.url || '/';
-    
-    // Remove query string
-    urlPath = urlPath.split('?')[0];
-    
-    // Default to index.html
-    if (urlPath === '/') {
-      urlPath = '/index.html';
-    }
-
-    const filePath = path.join(this.rootPath, urlPath);
-    
-    // Security: prevent directory traversal
-    if (!filePath.startsWith(this.rootPath)) {
+    const filePath = resolveSafePath(this.rootPath, req.url || '/');
+    if (!filePath) {
       res.writeHead(403);
       res.end('Forbidden');
       return;
     }
 
-    // Check if file exists
     fs.stat(filePath, (err, stats) => {
+      if (!err && stats.isDirectory()) {
+        const indexPath = path.join(filePath, 'index.html');
+        fs.stat(indexPath, (err2, stats2) => {
+          if (!err2 && stats2.isFile()) {
+            this.serveFile(indexPath, res);
+          } else {
+            res.writeHead(404);
+            res.end('Not Found');
+          }
+        });
+        return;
+      }
+
       if (err || !stats.isFile()) {
-        // Try adding .html extension
         const htmlPath = filePath + '.html';
         fs.stat(htmlPath, (err2, stats2) => {
           if (!err2 && stats2.isFile()) {
@@ -166,24 +208,22 @@ export class LiveServer {
         return;
       }
 
-      // Inject live reload script into HTML files
-      if (ext === '.html') {
+      if (ext === '.html' || ext === '.htm') {
         let html = data.toString();
-        // Inject before </body> or at the end
-        if (html.includes('</body>')) {
-          html = html.replace('</body>', LIVE_RELOAD_SCRIPT + '</body>');
+        if (/<\/body>/i.test(html)) {
+          html = html.replace(/<\/body>/i, LIVE_RELOAD_SCRIPT + '</body>');
         } else {
           html += LIVE_RELOAD_SCRIPT;
         }
-        res.writeHead(200, { 
+        res.writeHead(200, {
           'Content-Type': mimeType,
-          'Cache-Control': 'no-cache, no-store, must-revalidate'
+          'Cache-Control': 'no-cache, no-store, must-revalidate',
         });
         res.end(html);
       } else {
-        res.writeHead(200, { 
+        res.writeHead(200, {
           'Content-Type': mimeType,
-          'Cache-Control': 'no-cache'
+          'Cache-Control': 'no-cache',
         });
         res.end(data);
       }
@@ -193,18 +233,21 @@ export class LiveServer {
   /**
    * Handle WebSocket upgrade for live reload
    */
-  private handleWebSocketUpgrade(request: http.IncomingMessage, socket: any): void {
-    // Simple WebSocket handshake
+  private handleWebSocketUpgrade(request: http.IncomingMessage, socket: Duplex): void {
     const key = request.headers['sec-websocket-key'];
-    const acceptKey = this.generateAcceptKey(key as string);
-    
+    if (typeof key !== 'string' || key.length === 0) {
+      socket.destroy();
+      return;
+    }
+
+    const acceptKey = this.generateAcceptKey(key);
     const responseHeaders = [
       'HTTP/1.1 101 Switching Protocols',
       'Upgrade: websocket',
       'Connection: Upgrade',
       `Sec-WebSocket-Accept: ${acceptKey}`,
       '',
-      ''
+      '',
     ].join('\r\n');
 
     socket.write(responseHeaders);
@@ -219,40 +262,30 @@ export class LiveServer {
     });
   }
 
-  /**
-   * Generate WebSocket accept key
-   */
   private generateAcceptKey(key: string): string {
-    const crypto = require('crypto');
     const GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
     return crypto.createHash('sha1').update(key + GUID).digest('base64');
   }
 
-  /**
-   * Send reload message to all connected clients
-   */
   private sendReload(): void {
     const frame = this.createWebSocketFrame('reload');
     for (const client of this.wsClients) {
       try {
         client.write(frame);
-      } catch (e) {
+      } catch {
         this.wsClients.delete(client);
       }
     }
   }
 
-  /**
-   * Create a WebSocket text frame
-   */
   private createWebSocketFrame(message: string): Buffer {
     const payload = Buffer.from(message);
     const length = payload.length;
-    
+
     let frame: Buffer;
     if (length < 126) {
       frame = Buffer.alloc(2 + length);
-      frame[0] = 0x81; // Text frame
+      frame[0] = 0x81;
       frame[1] = length;
       payload.copy(frame, 2);
     } else if (length < 65536) {
@@ -266,75 +299,73 @@ export class LiveServer {
       frame = Buffer.alloc(10 + length);
       frame[0] = 0x81;
       frame[1] = 127;
-      // For simplicity, we only support messages < 4GB
       frame.writeUInt32BE(0, 2);
       frame.writeUInt32BE(length, 6);
       payload.copy(frame, 10);
     }
-    
+
     return frame;
   }
 
-  /**
-   * Setup file watcher for live reload
-   */
   private setupFileWatcher(): void {
-    // Watch HTML, CSS, JS files
     const pattern = new vscode.RelativePattern(this.rootPath, '**/*.{html,css,js,htm,json}');
     this.fileWatcher = vscode.workspace.createFileSystemWatcher(pattern);
 
-    const reload = () => {
-      console.log('WebRun: File changed, reloading...');
-      this.sendReload();
+    const scheduleReload = (uri: vscode.Uri) => {
+      if (uri.fsPath.includes(`${path.sep}node_modules${path.sep}`) ||
+          uri.fsPath.includes(`${path.sep}.git${path.sep}`)) {
+        return;
+      }
+      if (this.reloadTimer) {
+        clearTimeout(this.reloadTimer);
+      }
+      this.reloadTimer = setTimeout(() => {
+        this.sendReload();
+      }, RELOAD_DEBOUNCE_MS);
     };
 
-    this.fileWatcher.onDidChange(reload);
-    this.fileWatcher.onDidCreate(reload);
-    this.fileWatcher.onDidDelete(reload);
+    this.fileWatcher.onDidChange(scheduleReload);
+    this.fileWatcher.onDidCreate(scheduleReload);
+    this.fileWatcher.onDidDelete(scheduleReload);
   }
 
-  /**
-   * Stop the server
-   */
   async stop(): Promise<void> {
+    if (this.reloadTimer) {
+      clearTimeout(this.reloadTimer);
+      this.reloadTimer = undefined;
+    }
+
     if (this.fileWatcher) {
       this.fileWatcher.dispose();
       this.fileWatcher = null;
     }
 
-    // Close all WebSocket connections
     for (const client of this.wsClients) {
       try {
         client.destroy();
-      } catch (e) {
+      } catch {
         // Ignore
       }
     }
     this.wsClients.clear();
 
+    const server = this.server;
+    this.server = null;
+    this.isRunning = false;
+
+    if (!server) {
+      return;
+    }
+
     return new Promise((resolve) => {
-      if (this.server) {
-        this.server.close(() => {
-          this.server = null;
-          this.isRunning = false;
-          resolve();
-        });
-      } else {
-        resolve();
-      }
+      server.close(() => resolve());
     });
   }
 
-  /**
-   * Check if server is running
-   */
   get running(): boolean {
     return this.isRunning;
   }
 
-  /**
-   * Get current port
-   */
   get currentPort(): number {
     return this.port;
   }

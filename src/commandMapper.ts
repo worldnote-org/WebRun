@@ -13,39 +13,88 @@ interface PackageJson {
   scripts?: Record<string, string>;
 }
 
+export type PackageManager = 'npm' | 'pnpm' | 'yarn' | 'bun';
+
+/**
+ * Detect the package manager from lockfiles in rootPath (defaults to npm).
+ */
+export function detectPackageManager(rootPath: string): PackageManager {
+  if (fs.existsSync(path.join(rootPath, 'pnpm-lock.yaml'))) {
+    return 'pnpm';
+  }
+  if (fs.existsSync(path.join(rootPath, 'yarn.lock'))) {
+    return 'yarn';
+  }
+  if (fs.existsSync(path.join(rootPath, 'bun.lock')) || fs.existsSync(path.join(rootPath, 'bun.lockb'))) {
+    return 'bun';
+  }
+  return 'npm';
+}
+
+function runScriptCommand(pm: PackageManager, script: string): string {
+  if (script === 'start' && (pm === 'npm' || pm === 'yarn')) {
+    return `${pm} start`;
+  }
+  return `${pm} run ${script}`;
+}
+
+/**
+ * Extract an explicit port from a command or package.json script string.
+ * Matches --port 4000, --port=4000, -p 4000, -p=4000, and PORT=4000.
+ */
+export function extractPortFromCommand(command: string): number | undefined {
+  const match = command.match(/(?:--port(?:=|\s+)|(?:^|\s)-p(?:=|\s+)|(?:^|\s)PORT=)(\d{2,5})\b/i);
+  if (!match) {
+    return undefined;
+  }
+  const port = Number(match[1]);
+  return Number.isInteger(port) && port > 0 && port < 65536 ? port : undefined;
+}
+
 export class CommandMapper {
   /**
-   * Get the currently active HTML file in the editor
+   * Get the currently active HTML file in the editor (POSIX-normalized relative path).
    */
   private getActiveHtmlFile(rootPath: string): string | undefined {
     const activeEditor = vscode.window.activeTextEditor;
     if (activeEditor) {
       const filePath = activeEditor.document.uri.fsPath;
       const fileName = path.basename(filePath);
-      
-      // Check if it's an HTML file and within the workspace
-      if (fileName.endsWith('.html') && filePath.startsWith(rootPath)) {
-        // Return relative path from root
-        return path.relative(rootPath, filePath);
+      const resolvedRoot = path.resolve(rootPath);
+      const rel = path.relative(resolvedRoot, path.resolve(filePath));
+
+      if ((fileName.endsWith('.html') || fileName.endsWith('.htm')) &&
+          !rel.startsWith('..') &&
+          !path.isAbsolute(rel)) {
+        return rel.split(path.sep).join('/');
       }
     }
     return undefined;
+  }
+
+  private getConfiguredPort(): number {
+    const config = vscode.workspace.getConfiguration('webrun');
+    const port = config.get<number>('liveServerPort', 5500);
+    return Number.isInteger(port) && port > 0 && port < 65536 ? port : 5500;
+  }
+
+  private getConfiguredCustomCommand(type: ProjectType): string | undefined {
+    const config = vscode.workspace.getConfiguration('webrun');
+    const customCommands = config.get<Record<string, string>>('customCommands', {});
+    const cmd = customCommands?.[type];
+    return typeof cmd === 'string' && cmd.trim().length > 0 ? cmd.trim() : undefined;
   }
 
   /**
    * Get run configuration for a detected project
    */
   getRunConfig(project: ProjectInfo): RunConfig {
-    // Handle fullstack projects
     if (project.type === 'fullstack' && project.frontendPath && project.backendPath) {
       return this.getFullstackConfig(project);
     }
 
-    // Get single project command
-    const command = this.getCommand(project.type, project.rootPath);
-    
     return {
-      single: command,
+      single: this.getCommand(project.type, project.rootPath),
     };
   }
 
@@ -53,22 +102,26 @@ export class CommandMapper {
    * Get command configuration for a specific project type
    */
   private getCommand(type: ProjectType, rootPath: string): CommandConfig {
-    // Check for custom scripts in package.json first
-    const customCommand = this.getCustomCommand(rootPath);
-    
+    const userOverride = this.getConfiguredCustomCommand(type);
+    const pm = detectPackageManager(rootPath);
+    const pkgScriptInfo = this.getScriptInfo(rootPath, pm);
+    const pkgScriptCommand = pkgScriptInfo?.command ?? null;
+    const explicitPort =
+      (userOverride ? extractPortFromCommand(userOverride) : undefined) ??
+      (pkgScriptInfo ? extractPortFromCommand(pkgScriptInfo.rawScript) : undefined);
+    const liveServerPort = this.getConfiguredPort();
+
     switch (type) {
-      // Frontend Frameworks
       case 'static-html': {
-        // Get the currently active HTML file to open it specifically
         const activeFile = this.getActiveHtmlFile(rootPath) || 'index.html';
         return {
-          command: '', // Not used for built-in server
+          command: userOverride || '',
           label: 'Live Server',
           cwd: rootPath,
-          port: 5500,
+          port: explicitPort ?? liveServerPort,
           autoOpen: true,
-          activeFile: activeFile,
-          useBuiltInServer: true, // Use WebRun's built-in live server with auto-refresh
+          activeFile,
+          useBuiltInServer: !userOverride,
         };
       }
 
@@ -77,119 +130,119 @@ export class CommandMapper {
       case 'svelte':
       case 'astro':
         return {
-          command: customCommand || 'npm run dev',
+          command: userOverride || pkgScriptCommand || runScriptCommand(pm, 'dev'),
           label: 'Vite Dev Server',
           cwd: rootPath,
-          port: 5173,
+          port: explicitPort ?? 5173,
           autoOpen: true,
         };
 
       case 'react-cra':
         return {
-          command: customCommand || 'npm start',
+          command: userOverride || pkgScriptCommand || runScriptCommand(pm, 'start'),
           label: 'React Dev Server',
           cwd: rootPath,
-          port: 3000,
+          port: explicitPort ?? 3000,
           autoOpen: false, // CRA auto-opens by default
         };
 
       case 'nextjs':
         return {
-          command: this.getNextCommand(rootPath),
+          command: userOverride || runScriptCommand(pm, 'dev'),
           label: 'Next.js Dev Server',
           cwd: rootPath,
-          port: 3000,
+          port: explicitPort ?? 3000,
           autoOpen: true,
         };
 
       case 'nuxtjs':
         return {
-          command: customCommand || 'npm run dev',
+          command: userOverride || pkgScriptCommand || runScriptCommand(pm, 'dev'),
           label: 'Nuxt Dev Server',
           cwd: rootPath,
-          port: 3000,
+          port: explicitPort ?? 3000,
           autoOpen: true,
         };
 
       case 'vue-cli':
         return {
-          command: customCommand || 'npm run serve',
+          command: userOverride || pkgScriptCommand || runScriptCommand(pm, 'serve'),
           label: 'Vue CLI Dev Server',
           cwd: rootPath,
-          port: 8080,
+          port: explicitPort ?? 8080,
           autoOpen: true,
         };
 
       case 'angular':
         return {
-          command: customCommand || 'npm start',
+          command: userOverride || pkgScriptCommand || runScriptCommand(pm, 'start'),
           label: 'Angular Dev Server',
           cwd: rootPath,
-          port: 4200,
+          port: explicitPort ?? 4200,
           autoOpen: true,
         };
 
       case 'remix':
         return {
-          command: customCommand || 'npm run dev',
+          command: userOverride || pkgScriptCommand || runScriptCommand(pm, 'dev'),
           label: 'Remix Dev Server',
           cwd: rootPath,
-          port: 3000,
+          port: explicitPort ?? 3000,
           autoOpen: true,
         };
 
-      // Backend Frameworks - Node.js
       case 'node-backend':
       case 'express':
       case 'fastify':
         return {
-          command: this.getNodeBackendCommand(rootPath),
+          command: userOverride || this.getNodeBackendCommand(rootPath, pm),
           label: 'Node.js Server',
           cwd: rootPath,
-          port: 3000,
+          port: explicitPort ?? 3000,
           autoOpen: true,
         };
 
       case 'nestjs':
         return {
-          command: customCommand || 'npm run start:dev',
+          command: userOverride || pkgScriptCommand || runScriptCommand(pm, 'start:dev'),
           label: 'NestJS Dev Server',
           cwd: rootPath,
-          port: 3000,
+          port: explicitPort ?? 3000,
           autoOpen: true,
         };
 
-      // Backend Frameworks - Python
       case 'python-flask':
         return {
-          command: this.getPythonActivationCommand(rootPath, this.getFlaskCommand(rootPath)),
+          command: userOverride || this.getPythonActivationCommand(rootPath, this.getFlaskCommand(rootPath)),
           label: 'Flask Server',
           cwd: rootPath,
-          port: 5000,
+          port: explicitPort ?? 5000,
           autoOpen: true,
         };
 
-      case 'python-django':
+      case 'python-django': {
+        const py = this.getPythonBin();
         return {
-          command: this.getPythonActivationCommand(rootPath, 'python manage.py runserver'),
+          command: userOverride || this.getPythonActivationCommand(rootPath, `${py} manage.py runserver`),
           label: 'Django Server',
           cwd: rootPath,
-          port: 8000,
+          port: explicitPort ?? 8000,
           autoOpen: true,
         };
+      }
 
       case 'python-fastapi':
         return {
-          command: this.getPythonActivationCommand(rootPath, this.getFastAPICommand(rootPath)),
+          command: userOverride || this.getPythonActivationCommand(rootPath, this.getFastAPICommand(rootPath)),
           label: 'FastAPI Server',
           cwd: rootPath,
-          port: 8000,
+          port: explicitPort ?? 8000,
           autoOpen: true,
         };
 
       case 'python-generic':
         return {
-          command: this.getPythonActivationCommand(rootPath, this.getPythonCommand(rootPath)),
+          command: userOverride || this.getPythonActivationCommand(rootPath, this.getPythonCommand(rootPath)),
           label: 'Python App',
           cwd: rootPath,
           autoOpen: false,
@@ -197,14 +250,10 @@ export class CommandMapper {
 
       case 'unknown':
       default:
-        // Try to find a reasonable default
-        return this.getFallbackCommand(rootPath);
+        return this.getFallbackCommand(rootPath, pm, liveServerPort, userOverride);
     }
   }
 
-  /**
-   * Get fullstack project configuration
-   */
   private getFullstackConfig(project: ProjectInfo): RunConfig {
     const frontendType = this.detectSubprojectType(project.frontendPath!);
     const backendType = this.detectSubprojectType(project.backendPath!);
@@ -215,58 +264,52 @@ export class CommandMapper {
     };
   }
 
-  /**
-   * Detect project type for a subdirectory
-   */
   private detectSubprojectType(projectPath: string): ProjectType {
     const pkgPath = path.join(projectPath, 'package.json');
-    
+
     if (fs.existsSync(pkgPath)) {
       try {
         const content = fs.readFileSync(pkgPath, 'utf-8');
         const pkg = JSON.parse(content);
         const deps = { ...pkg.dependencies, ...pkg.devDependencies };
 
-        if (deps['next']) {return 'nextjs';}
-        if (deps['react'] && deps['vite']) {return 'react-vite';}
-        if (deps['react']) {return 'react-cra';}
-        if (deps['vue'] && deps['vite']) {return 'vue-vite';}
-        if (deps['vue']) {return 'vue-cli';}
-        if (deps['express']) {return 'express';}
-        if (deps['fastify']) {return 'fastify';}
-        if (deps['@nestjs/core']) {return 'nestjs';}
-      } catch (e) {
+        if (deps['next']) { return 'nextjs'; }
+        if (deps['react'] && deps['vite']) { return 'react-vite'; }
+        if (deps['react']) { return 'react-cra'; }
+        if (deps['vue'] && deps['vite']) { return 'vue-vite'; }
+        if (deps['vue']) { return 'vue-cli'; }
+        if (deps['express']) { return 'express'; }
+        if (deps['fastify']) { return 'fastify'; }
+        if (deps['@nestjs/core']) { return 'nestjs'; }
+      } catch {
         // Ignore parse errors
       }
     }
 
-    // Check for Python
     if (fs.existsSync(path.join(projectPath, 'requirements.txt')) ||
         fs.existsSync(path.join(projectPath, 'main.py'))) {
-      
       if (fs.existsSync(path.join(projectPath, 'manage.py'))) {
         return 'python-django';
       }
-      
+
       const mainPy = path.join(projectPath, 'main.py');
       if (fs.existsSync(mainPy)) {
         const content = fs.readFileSync(mainPy, 'utf-8');
-        if (content.includes('FastAPI')) {return 'python-fastapi';}
-        if (content.includes('Flask')) {return 'python-flask';}
+        if (content.includes('FastAPI')) { return 'python-fastapi'; }
+        if (content.includes('Flask')) { return 'python-flask'; }
       }
-      
+
       return 'python-generic';
     }
 
     return 'node-backend';
   }
 
-  /**
-   * Try to get custom dev command from package.json scripts
-   */
-  private getCustomCommand(rootPath: string): string | null {
+  private getScriptInfo(
+    rootPath: string,
+    pm: PackageManager
+  ): { command: string; rawScript: string } | null {
     const pkgPath = path.join(rootPath, 'package.json');
-    
     if (!fs.existsSync(pkgPath)) {
       return null;
     }
@@ -275,126 +318,62 @@ export class CommandMapper {
       const content = fs.readFileSync(pkgPath, 'utf-8');
       const pkg: PackageJson = JSON.parse(content);
       const scripts = pkg.scripts || {};
-
-      // Priority order for dev commands
       const devCommands = ['dev', 'start:dev', 'serve', 'start'];
-      
+
       for (const cmd of devCommands) {
         if (scripts[cmd]) {
-          return `npm run ${cmd}`;
+          return { command: runScriptCommand(pm, cmd), rawScript: scripts[cmd] };
         }
       }
-    } catch (e) {
+    } catch {
       // Ignore errors
     }
 
     return null;
   }
 
-  /**
-   * Get Live Server command for static HTML files
-   * Uses browser-sync with proper file watching for instant reload on any change
-   */
-  private getLiveServerCommand(activeFile: string): string {
-    // browser-sync command:
-    // -s: serve from current directory  
-    // -w: WATCH FILES for auto-reload
-    // --startPath: open the specific file being edited
-    // --no-notify: disable popup notification
-    // --port: use port 5500
-    // --open local: open in default browser
-    return `npx -y browser-sync start -s -w --startPath "${activeFile}" --no-notify --port 5500`;
-  }
-
-  /**
-   * Get Next.js run command
-   */
-  private getNextCommand(rootPath: string): string {
-    const pkgPath = path.join(rootPath, 'package.json');
-    
-    if (fs.existsSync(pkgPath)) {
-      try {
-        const content = fs.readFileSync(pkgPath, 'utf-8');
-        const pkg: PackageJson = JSON.parse(content);
-        const scripts = pkg.scripts || {};
-
-        // Check if using turbopack
-        if (scripts['dev']?.includes('--turbo')) {
-          return 'npm run dev';
-        }
-      } catch (e) {
-        // Ignore errors
-      }
+  private getNodeBackendCommand(rootPath: string, pm: PackageManager): string {
+    const scriptInfo = this.getScriptInfo(rootPath, pm);
+    if (scriptInfo) {
+      return scriptInfo.command;
     }
 
-    return 'npm run dev';
-  }
-
-  /**
-   * Get Node.js backend run command
-   */
-  private getNodeBackendCommand(rootPath: string): string {
-    const pkgPath = path.join(rootPath, 'package.json');
-    
-    if (fs.existsSync(pkgPath)) {
-      try {
-        const content = fs.readFileSync(pkgPath, 'utf-8');
-        const pkg: PackageJson = JSON.parse(content);
-        const scripts = pkg.scripts || {};
-
-        // Priority: dev > start:dev > start
-        if (scripts['dev']) {return 'npm run dev';}
-        if (scripts['start:dev']) {return 'npm run start:dev';}
-        if (scripts['start']) {return 'npm start';}
-      } catch (e) {
-        // Ignore errors
-      }
-    }
-
-    // Check for common entry files
     const entryFiles = ['server.js', 'app.js', 'index.js', 'src/index.js', 'src/server.js'];
-    
     for (const file of entryFiles) {
       if (fs.existsSync(path.join(rootPath, file))) {
         return `node ${file}`;
       }
     }
 
-    // TypeScript entry files
     const tsEntryFiles = ['server.ts', 'app.ts', 'index.ts', 'src/index.ts', 'src/server.ts'];
-    
     for (const file of tsEntryFiles) {
       if (fs.existsSync(path.join(rootPath, file))) {
         return `npx -y ts-node ${file}`;
       }
     }
 
-    return 'npm start';
+    return runScriptCommand(pm, 'start');
   }
 
-  /**
-   * Detect virtual environment in the project
-   * Returns the path to the venv directory or null if not found
-   */
+  private getPythonBin(): string {
+    return os.platform() === 'win32' ? 'python' : 'python3';
+  }
+
   private detectVirtualEnv(rootPath: string): { type: 'venv' | 'conda'; path: string } | null {
-    // Common virtual environment directory names
-    const venvDirs = ['venv', '.venv', 'env', '.env', 'virtualenv', '.virtualenv'];
-    
+    const venvDirs = ['venv', '.venv', 'env', 'virtualenv', '.virtualenv'];
+
     for (const dir of venvDirs) {
       const venvPath = path.join(rootPath, dir);
-      // Check if it's a valid venv (has bin/activate or Scripts/activate.bat)
       if (fs.existsSync(venvPath)) {
         const unixActivate = path.join(venvPath, 'bin', 'activate');
         const winActivate = path.join(venvPath, 'Scripts', 'activate.bat');
-        
+
         if (fs.existsSync(unixActivate) || fs.existsSync(winActivate)) {
           return { type: 'venv', path: venvPath };
         }
       }
     }
 
-    // Check for conda environment
-    // Look for environment.yml or conda.yaml
     if (fs.existsSync(path.join(rootPath, 'environment.yml')) ||
         fs.existsSync(path.join(rootPath, 'environment.yaml')) ||
         fs.existsSync(path.join(rootPath, 'conda.yml')) ||
@@ -405,175 +384,124 @@ export class CommandMapper {
     return null;
   }
 
-  /**
-   * Get the platform-specific virtual environment activation command
-   */
-  private getVenvActivationCommand(venvPath: string): string {
+  private getVenvActivationCommand(venvPath: string): { cmd: string; separator: string } {
     const platform = os.platform();
     const venvName = path.basename(venvPath);
-    
+
     if (platform === 'win32') {
-      // Windows: use Scripts\activate.bat or activate.ps1
-      return `${venvName}\\Scripts\\activate`;
-    } else {
-      // Linux/macOS: use source bin/activate
-      return `source ${venvName}/bin/activate`;
+      const shell = (vscode.env.shell || '').toLowerCase();
+      if (shell.includes('powershell') || shell.includes('pwsh')) {
+        return { cmd: `& "./${venvName}/Scripts/Activate.ps1"`, separator: '; ' };
+      }
+      return { cmd: `${venvName}\\Scripts\\activate`, separator: ' && ' };
     }
+    return { cmd: `source "${venvName}/bin/activate"`, separator: ' && ' };
   }
 
-  /**
-   * Get conda activation command based on environment.yml
-   */
   private getCondaActivationCommand(rootPath: string): string | null {
-    // Try to read environment name from environment.yml
     const envFiles = ['environment.yml', 'environment.yaml', 'conda.yml', 'conda.yaml'];
-    
+
     for (const file of envFiles) {
       const filePath = path.join(rootPath, file);
       if (fs.existsSync(filePath)) {
         try {
           const content = fs.readFileSync(filePath, 'utf-8');
-          // Simple YAML parsing for name field
           const nameMatch = content.match(/^name:\s*(.+)$/m);
           if (nameMatch) {
-            const envName = nameMatch[1].trim();
-            return `conda activate ${envName}`;
+            return `conda activate ${nameMatch[1].trim()}`;
           }
-        } catch (e) {
+        } catch {
           // Ignore errors
         }
       }
     }
-    
+
     return null;
   }
 
-  /**
-   * Get the full Python command with virtual environment activation
-   */
   private getPythonActivationCommand(rootPath: string, pythonCommand: string): string {
     const venvInfo = this.detectVirtualEnv(rootPath);
-    
     if (!venvInfo) {
-      // No virtual environment found, just return the command
       return pythonCommand;
     }
 
-    const platform = os.platform();
-    
     if (venvInfo.type === 'venv') {
-      const activateCmd = this.getVenvActivationCommand(venvInfo.path);
-      
-      if (platform === 'win32') {
-        // Windows: chain commands with &&
-        return `${activateCmd} && ${pythonCommand}`;
-      } else {
-        // Linux/macOS: chain commands with &&
-        return `${activateCmd} && ${pythonCommand}`;
-      }
-    } else if (venvInfo.type === 'conda') {
-      const condaActivate = this.getCondaActivationCommand(rootPath);
-      if (condaActivate) {
-        return `${condaActivate} && ${pythonCommand}`;
-      }
+      const { cmd, separator } = this.getVenvActivationCommand(venvInfo.path);
+      return `${cmd}${separator}${pythonCommand}`;
     }
 
-    return pythonCommand;
+    const condaActivate = this.getCondaActivationCommand(rootPath);
+    return condaActivate ? `${condaActivate} && ${pythonCommand}` : pythonCommand;
   }
 
-  /**
-   * Get Flask run command
-   */
   private getFlaskCommand(rootPath: string): string {
-    // Check for app.py
     if (fs.existsSync(path.join(rootPath, 'app.py'))) {
       return 'flask run --debug';
     }
-    
-    // Check for wsgi.py
     if (fs.existsSync(path.join(rootPath, 'wsgi.py'))) {
-      return 'flask run --debug';
+      return 'flask --app wsgi run --debug';
     }
-
-    return 'python -m flask run --debug';
+    return `${this.getPythonBin()} -m flask run --debug`;
   }
 
-  /**
-   * Get FastAPI run command
-   */
   private getFastAPICommand(rootPath: string): string {
-    // Check for main.py
-    if (fs.existsSync(path.join(rootPath, 'main.py'))) {
-      return 'uvicorn main:app --reload';
-    }
-
-    // Check for app/main.py
     if (fs.existsSync(path.join(rootPath, 'app', 'main.py'))) {
       return 'uvicorn app.main:app --reload';
     }
-
     return 'uvicorn main:app --reload';
   }
 
-  /**
-   * Get generic Python run command
-   */
   private getPythonCommand(rootPath: string): string {
+    const py = this.getPythonBin();
     const entryFiles = ['main.py', 'app.py', 'run.py', 'server.py'];
-    
+
     for (const file of entryFiles) {
       if (fs.existsSync(path.join(rootPath, file))) {
-        return `python ${file}`;
+        return `${py} ${file}`;
       }
     }
 
-    return 'python main.py';
+    return `${py} main.py`;
   }
 
-  /**
-   * Get fallback command when project type is unknown
-   */
-  private getFallbackCommand(rootPath: string): CommandConfig {
-    const pkgPath = path.join(rootPath, 'package.json');
-    
-    // Try package.json scripts
-    if (fs.existsSync(pkgPath)) {
-      try {
-        const content = fs.readFileSync(pkgPath, 'utf-8');
-        const pkg: PackageJson = JSON.parse(content);
-        const scripts = pkg.scripts || {};
-
-        if (scripts['dev']) {
-          return { command: 'npm run dev', label: 'Dev Server', cwd: rootPath };
-        }
-        if (scripts['start']) {
-          return { command: 'npm start', label: 'Start', cwd: rootPath };
-        }
-      } catch (e) {
-        // Ignore errors
-      }
+  private getFallbackCommand(
+    rootPath: string,
+    pm: PackageManager,
+    liveServerPort: number,
+    userOverride?: string
+  ): CommandConfig {
+    if (userOverride) {
+      return { command: userOverride, label: 'Custom Command', cwd: rootPath };
     }
 
-    // Check for index.html - use built-in live server for static HTML auto-reload
+    const pkgScript = this.getScriptInfo(rootPath, pm);
+    if (pkgScript) {
+      return {
+        command: pkgScript.command,
+        label: 'Dev Server',
+        cwd: rootPath,
+        port: extractPortFromCommand(pkgScript.rawScript),
+      };
+    }
+
     if (fs.existsSync(path.join(rootPath, 'index.html'))) {
       const activeFile = this.getActiveHtmlFile(rootPath) || 'index.html';
-      return { 
+      return {
         command: '',
-        label: 'Live Server', 
+        label: 'Live Server',
         cwd: rootPath,
-        port: 5500,
+        port: liveServerPort,
         autoOpen: true,
-        activeFile: activeFile,
+        activeFile,
         useBuiltInServer: true,
       };
     }
 
-    // Check for Python files
     if (fs.existsSync(path.join(rootPath, 'main.py'))) {
-      return { 
-        command: this.getPythonActivationCommand(rootPath, 'python main.py'), 
-        label: 'Python', 
-        cwd: rootPath 
+      return {
+        command: this.getPythonActivationCommand(rootPath, `${this.getPythonBin()} main.py`),
+        label: 'Python',
+        cwd: rootPath,
       };
     }
 

@@ -6,6 +6,18 @@ WebRun automatically detects your project type and runs the appropriate developm
 
 ![WebRun](images/icon.png)
 
+### Why WebRun?
+
+| Feature | WebRun | Live Server | Live Preview | Code Runner |
+|---------|--------|-------------|--------------|-------------|
+| Static HTML live reload + right-click open | ✅ | ✅ | ✅ | ❌ |
+| Built-in VS Code Simple Browser preview | ✅ | ❌ | ✅ | ❌ |
+| Auto-detects React, Vue, Next.js, Django, FastAPI, etc. | ✅ | ❌ | ❌ | ❌ |
+| Fullstack dual-terminal (frontend + backend) | ✅ | ❌ | ❌ | ❌ |
+| Lockfile-aware (`npm`, `pnpm`, `yarn`, `bun`) | ✅ | ❌ | ❌ | ❌ |
+| Python venv / Conda auto-activation | ✅ | ❌ | ❌ | ❌ |
+| Missing `node_modules` install prompt | ✅ | ❌ | ❌ | ❌ |
+
 ## ✨ Features
 
 ### 🔍 Auto-Detection
@@ -36,8 +48,8 @@ WebRun intelligently scans your workspace to detect:
 
 | Action | Windows/Linux | Mac |
 |--------|--------------|-----|
-| Start Server | `Ctrl+Shift+R` | `Cmd+Shift+R` |
-| Stop Server | `Ctrl+Shift+S` | `Cmd+Shift+S` |
+| Start Server | `Ctrl+Alt+R` | `Cmd+Alt+R` |
+| Stop Server | `Ctrl+Alt+S` | `Cmd+Alt+S` |
 | Restart | `Ctrl+Shift+Alt+R` | `Cmd+Shift+Alt+R` |
 
 ## 📦 Installation
@@ -77,6 +89,7 @@ Add these settings to your VS Code settings:
 ```json
 {
   "webrun.liveServerPort": 5500,
+  "webrun.openIn": "external",
   "webrun.autoDetect": true,
   "webrun.showStatusBar": true,
   "webrun.customCommands": {
@@ -91,6 +104,7 @@ Add these settings to your VS Code settings:
 | Setting | Default | Description |
 |---------|---------|-------------|
 | `webrun.liveServerPort` | `5500` | Port for static HTML live server |
+| `webrun.openIn` | `"external"` | Where to open running apps (`"external"`, `"simpleBrowser"`, or `"none"`) |
 | `webrun.autoDetect` | `true` | Auto-detect on workspace open |
 | `webrun.showStatusBar` | `true` | Show status bar button |
 | `webrun.customCommands` | `{}` | Custom commands per project type |
@@ -109,17 +123,19 @@ Add these settings to your VS Code settings:
 
 | Project Type | Default Command |
 |-------------|-----------------|
-| Static HTML | `npx live-server --port=5500` |
-| React/Vue/Svelte (Vite) | `npm run dev` |
-| Create React App | `npm start` |
-| Next.js | `npm run dev` |
-| Angular | `npm start` |
-| Vue CLI | `npm run serve` |
-| Node.js Backend | `npm run dev` or `npm start` |
-| NestJS | `npm run start:dev` |
+| Static HTML | Built-in Live Server (auto-reload, port `5500`) |
+| React/Vue/Svelte (Vite) | `<pm> run dev` |
+| Create React App | `<pm> start` |
+| Next.js | `<pm> run dev` |
+| Angular | `<pm> start` |
+| Vue CLI | `<pm> run serve` |
+| Node.js Backend | `<pm> run dev` or `<pm> start` |
+| NestJS | `<pm> run start:dev` |
 | Flask | `flask run --debug` |
 | Django | `python manage.py runserver` |
 | FastAPI | `uvicorn main:app --reload` |
+
+*(Package manager `<pm>` is auto-detected from `pnpm-lock.yaml`, `yarn.lock`, `bun.lock`/`bun.lockb`, or falls back to `npm`.)*
 
 ### Fullstack Projects
 
@@ -140,37 +156,6 @@ Contributions are welcome! Please feel free to submit a Pull Request.
 3. Commit your changes (`git commit -m 'Add amazing feature'`)
 4. Push to the branch (`git push origin feature/amazing-feature`)
 5. Open a Pull Request
-
-## 📝 Publishing to VS Code Marketplace
-
-### Prerequisites
-1. Create a [Microsoft/Azure account](https://azure.microsoft.com/)
-2. Create a publisher on [Visual Studio Marketplace](https://marketplace.visualstudio.com/manage)
-3. Get a Personal Access Token (PAT) from Azure DevOps
-
-### Steps
-
-```bash
-# Install vsce globally
-npm install -g @vscode/vsce
-
-# Login with your publisher
-vsce login your-publisher-name
-
-# Package the extension
-vsce package
-
-# Publish to marketplace
-vsce publish
-```
-
-### Before Publishing Checklist
-- [ ] Update `publisher` field in package.json
-- [ ] Add a 128x128 PNG icon to `images/icon.png`
-- [ ] Update repository URL in package.json
-- [ ] Test the extension thoroughly
-- [ ] Update version number
-- [ ] Write a good description and changelog
 
 ## 📄 License
 

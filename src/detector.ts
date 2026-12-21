@@ -54,19 +54,21 @@ export class ProjectDetector {
       }
     }
 
-    // Check for fullstack project
-    const fullstackInfo = await this.detectFullstack();
-    if (fullstackInfo) {
-      return {
-        type: 'fullstack',
-        name: path.basename(this.workspaceRoot),
-        displayName: 'Fullstack Project',
-        rootPath: this.workspaceRoot,
-        hasPackageJson,
-        hasPythonProject,
-        frontendPath: fullstackInfo.frontendPath,
-        backendPath: fullstackInfo.backendPath,
-      };
+    // Check for fullstack project only when root isn't already a recognized framework
+    if (projectType === 'unknown') {
+      const fullstackInfo = await this.detectFullstack();
+      if (fullstackInfo) {
+        return {
+          type: 'fullstack',
+          name: path.basename(this.workspaceRoot),
+          displayName: 'Fullstack Project',
+          rootPath: this.workspaceRoot,
+          hasPackageJson,
+          hasPythonProject,
+          frontendPath: fullstackInfo.frontendPath,
+          backendPath: fullstackInfo.backendPath,
+        };
+      }
     }
 
     return {

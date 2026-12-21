@@ -4,111 +4,177 @@
  */
 
 import * as vscode from 'vscode';
+import * as path from 'path';
+import * as fs from 'fs';
 import { ProjectDetector } from './detector';
-import { CommandMapper } from './commandMapper';
+import { CommandMapper, detectPackageManager } from './commandMapper';
 import { TerminalRunner } from './terminalRunner';
 import { StatusBarManager } from './statusBar';
-import { ProjectInfo, RunConfig, DetectionResult } from './types';
+import { CommandConfig, ProjectInfo, ProjectType, RunConfig, DetectionResult } from './types';
 
+const MANUAL_OVERRIDE_KEY = 'webrun.manualProjectType';
+const DETECTION_DEBOUNCE_MS = 1000;
+
+interface ManualOverride {
+	type: ProjectType;
+	displayName: string;
+}
+
+let extensionContext: vscode.ExtensionContext;
 let statusBarManager: StatusBarManager;
 let terminalRunner: TerminalRunner;
 let currentProject: ProjectInfo | null = null;
 let currentRunConfig: RunConfig | null = null;
 let detectionDebounceTimer: NodeJS.Timeout | undefined;
-const DETECTION_DEBOUNCE_MS = 1000;
+
+function getActiveWorkspaceRoot(): string | null {
+	const workspaceFolders = vscode.workspace.workspaceFolders;
+	if (!workspaceFolders || workspaceFolders.length === 0) {
+		return null;
+	}
+
+	const activeEditor = vscode.window.activeTextEditor;
+	if (activeEditor && workspaceFolders.length > 1) {
+		const folder = vscode.workspace.getWorkspaceFolder(activeEditor.document.uri);
+		if (folder) {
+			return folder.uri.fsPath;
+		}
+	}
+
+	return workspaceFolders[0].uri.fsPath;
+}
+
+function getConfig() {
+	return vscode.workspace.getConfiguration('webrun');
+}
+
+function applyStatusBarVisibility(): void {
+	if (getConfig().get<boolean>('showStatusBar', true)) {
+		statusBarManager.show();
+		statusBarManager.updateProjectInfo(currentProject);
+	} else {
+		statusBarManager.hide();
+	}
+}
 
 export function activate(context: vscode.ExtensionContext) {
-	console.log('WebRun extension is now active!');
+	extensionContext = context;
 
-	// Initialize managers
 	statusBarManager = new StatusBarManager();
-	terminalRunner = new TerminalRunner(context);
-
-	// Initial project detection
-	detectProject();
-
-	// Register commands
-	const runCommand = vscode.commands.registerCommand('webrun.run', async () => {
-		await runProject();
+	terminalRunner = new TerminalRunner(context, () => {
+		statusBarManager.setRunning(false);
 	});
 
-	const stopCommand = vscode.commands.registerCommand('webrun.stop', async () => {
-		await stopProject();
-	});
+	if (getConfig().get<boolean>('autoDetect', true)) {
+		void detectProject();
+	}
 
-	const restartCommand = vscode.commands.registerCommand('webrun.restart', async () => {
-		await restartProject();
-	});
-
-	const detectCommand = vscode.commands.registerCommand('webrun.detect', async () => {
-		await detectProject(true);
-	});
-
-	const showProjectInfoCommand = vscode.commands.registerCommand('webrun.showProjectInfo', async () => {
-		await showProjectInfo();
-	});
-
-	const selectProjectTypeCommand = vscode.commands.registerCommand('webrun.selectProjectType', async () => {
-		await selectProjectType();
-	});
-
-	// Register all disposables
 	context.subscriptions.push(
-		runCommand,
-		stopCommand,
-		restartCommand,
-		detectCommand,
-		showProjectInfoCommand,
-		selectProjectTypeCommand,
+		vscode.commands.registerCommand('webrun.run', async () => {
+			await runProject();
+		}),
+		vscode.commands.registerCommand('webrun.stop', async () => {
+			await stopProject();
+		}),
+		vscode.commands.registerCommand('webrun.restart', async () => {
+			await restartProject();
+		}),
+		vscode.commands.registerCommand('webrun.detect', async () => {
+			await detectProject(true, true);
+		}),
+		vscode.commands.registerCommand('webrun.showProjectInfo', async () => {
+			await showProjectInfo();
+		}),
+		vscode.commands.registerCommand('webrun.selectProjectType', async () => {
+			await selectProjectType();
+		}),
+		vscode.commands.registerCommand('webrun.openFile', async (uri?: vscode.Uri) => {
+			await openHtmlFile(uri);
+		}),
+		vscode.workspace.onDidChangeWorkspaceFolders(() => {
+			if (getConfig().get<boolean>('autoDetect', true)) {
+				void detectProject();
+			}
+		}),
+		vscode.workspace.onDidChangeConfiguration((e) => {
+			if (e.affectsConfiguration('webrun.showStatusBar')) {
+				applyStatusBarVisibility();
+			}
+			if ((e.affectsConfiguration('webrun.liveServerPort') ||
+				e.affectsConfiguration('webrun.customCommands')) &&
+				currentProject) {
+				currentRunConfig = new CommandMapper().getRunConfig(currentProject);
+			}
+		}),
 		statusBarManager,
 		{ dispose: () => terminalRunner.dispose() }
 	);
 
-	// Watch for workspace changes
-	vscode.workspace.onDidChangeWorkspaceFolders(() => {
-		detectProject();
-	});
-
-	// Watch for file changes that might affect project detection (debounced)
-	const debouncedDetection = () => {
+	const debouncedDetection = (uri: vscode.Uri) => {
+		if (!getConfig().get<boolean>('autoDetect', true)) {
+			return;
+		}
+		if (uri.fsPath.includes(`${path.sep}node_modules${path.sep}`)) {
+			return;
+		}
 		if (detectionDebounceTimer) {
 			clearTimeout(detectionDebounceTimer);
 		}
-		detectionDebounceTimer = setTimeout(() => detectProject(), DETECTION_DEBOUNCE_MS);
+		detectionDebounceTimer = setTimeout(() => {
+			void detectProject();
+		}, DETECTION_DEBOUNCE_MS);
 	};
-	const watcher = vscode.workspace.createFileSystemWatcher('**/package.json');
-	watcher.onDidChange(debouncedDetection);
-	watcher.onDidCreate(debouncedDetection);
-	watcher.onDidDelete(debouncedDetection);
-	context.subscriptions.push(watcher);
 
-	// Show status bar
-	statusBarManager.show();
+	const watcher = vscode.workspace.createFileSystemWatcher('**/package.json');
+	context.subscriptions.push(
+		watcher,
+		watcher.onDidChange(debouncedDetection),
+		watcher.onDidCreate(debouncedDetection),
+		watcher.onDidDelete(debouncedDetection)
+	);
+
+	applyStatusBarVisibility();
 }
 
-/**
- * Detect the project type in the current workspace
- */
-async function detectProject(showMessage: boolean = false): Promise<DetectionResult | null> {
-	const workspaceFolders = vscode.workspace.workspaceFolders;
+async function detectProject(
+	showMessage: boolean = false,
+	clearOverride: boolean = false
+): Promise<DetectionResult | null> {
+	const rootPath = getActiveWorkspaceRoot();
 
-	if (!workspaceFolders || workspaceFolders.length === 0) {
+	if (!rootPath) {
 		if (showMessage) {
 			vscode.window.showWarningMessage('WebRun: No workspace folder open');
 		}
+		currentProject = null;
+		currentRunConfig = null;
 		statusBarManager.updateProjectInfo(null);
 		return null;
 	}
 
-	const rootPath = workspaceFolders[0].uri.fsPath;
+	if (clearOverride) {
+		await extensionContext.workspaceState.update(MANUAL_OVERRIDE_KEY, undefined);
+	}
+
 	const detector = new ProjectDetector(rootPath);
 	const mapper = new CommandMapper();
 
 	try {
-		currentProject = await detector.detect();
+		const detected = await detector.detect();
+		const override = extensionContext.workspaceState.get<ManualOverride>(MANUAL_OVERRIDE_KEY);
+		if (override && override.type !== 'fullstack') {
+			detected.type = override.type;
+			detected.displayName = override.displayName;
+			detected.frontendPath = undefined;
+			detected.backendPath = undefined;
+		}
+
+		currentProject = detected;
 		currentRunConfig = mapper.getRunConfig(currentProject);
 
-		statusBarManager.updateProjectInfo(currentProject);
+		if (getConfig().get<boolean>('showStatusBar', true)) {
+			statusBarManager.updateProjectInfo(currentProject);
+		}
 
 		if (showMessage) {
 			if (currentProject.type !== 'unknown') {
@@ -132,11 +198,97 @@ async function detectProject(showMessage: boolean = false): Promise<DetectionRes
 	}
 }
 
-/**
- * Run the detected project
- */
+async function withMissingDepsInstall(config: RunConfig): Promise<RunConfig | null> {
+	const targets: CommandConfig[] = [];
+	if (config.single && !config.single.useBuiltInServer) {
+		targets.push(config.single);
+	}
+	if (config.frontend && !config.frontend.useBuiltInServer) {
+		targets.push(config.frontend);
+	}
+	if (config.backend && !config.backend.useBuiltInServer) {
+		targets.push(config.backend);
+	}
+
+	const missing = targets.filter((cmd) => {
+		if (!cmd.cwd) {
+			return false;
+		}
+		const hasPkg = fs.existsSync(path.join(cmd.cwd, 'package.json'));
+		const hasModules = fs.existsSync(path.join(cmd.cwd, 'node_modules'));
+		return hasPkg && !hasModules;
+	});
+
+	if (missing.length === 0) {
+		return config;
+	}
+
+	const choice = await vscode.window.showWarningMessage(
+		'WebRun: node_modules is missing. Install dependencies before starting?',
+		'Install & Run',
+		'Run Anyway',
+		'Cancel'
+	);
+
+	if (choice === 'Cancel' || !choice) {
+		return null;
+	}
+	if (choice === 'Run Anyway') {
+		return config;
+	}
+
+	const installPrefix = (cwd: string) => {
+		const pm = detectPackageManager(cwd);
+		return `${pm} install && `;
+	};
+
+	const prefixIfMissing = (cmd?: CommandConfig): CommandConfig | undefined => {
+		if (!cmd || !missing.includes(cmd) || !cmd.cwd) {
+			return cmd;
+		}
+		return { ...cmd, command: `${installPrefix(cmd.cwd)}${cmd.command}` };
+	};
+
+	return {
+		single: prefixIfMissing(config.single),
+		frontend: prefixIfMissing(config.frontend),
+		backend: prefixIfMissing(config.backend),
+	};
+}
+
+async function openHtmlFile(uri?: vscode.Uri): Promise<void> {
+	const targetUri = uri ?? vscode.window.activeTextEditor?.document.uri;
+	if (!targetUri) {
+		vscode.window.showWarningMessage('WebRun: No HTML file selected');
+		return;
+	}
+
+	const filePath = targetUri.fsPath;
+	const folder = vscode.workspace.getWorkspaceFolder(targetUri);
+	const rootPath = folder ? folder.uri.fsPath : path.dirname(filePath);
+	const activeFile = path.relative(rootPath, filePath).split(path.sep).join('/');
+	const port = getConfig().get<number>('liveServerPort', 5500);
+
+	const runConfig: RunConfig = {
+		single: {
+			command: '',
+			label: 'Live Server',
+			cwd: rootPath,
+			port: Number.isInteger(port) && port > 0 && port < 65536 ? port : 5500,
+			autoOpen: true,
+			activeFile,
+			useBuiltInServer: true,
+		},
+	};
+
+	currentRunConfig = runConfig;
+	const started = await terminalRunner.run(runConfig, true);
+	if (started) {
+		statusBarManager.setRunning(true);
+	}
+}
+
 async function runProject(): Promise<void> {
-	// Re-detect if needed
 	if (!currentProject || !currentRunConfig) {
 		const result = await detectProject();
 		if (!result) {
@@ -158,38 +310,36 @@ async function runProject(): Promise<void> {
 		return;
 	}
 
-	// Refresh run config to get the current active file (important for static HTML)
 	if (currentProject) {
-		const mapper = new CommandMapper();
-		currentRunConfig = mapper.getRunConfig(currentProject);
+		currentRunConfig = new CommandMapper().getRunConfig(currentProject);
 	}
 
 	if (currentRunConfig) {
-		await terminalRunner.run(currentRunConfig);
-		statusBarManager.setRunning(true);
+		const resolvedConfig = await withMissingDepsInstall(currentRunConfig);
+		if (!resolvedConfig) {
+			return;
+		}
+		const started = await terminalRunner.run(resolvedConfig);
+		if (started) {
+			statusBarManager.setRunning(true);
+		}
 	}
 }
 
-/**
- * Stop the running project
- */
 async function stopProject(): Promise<void> {
 	await terminalRunner.stop();
 	statusBarManager.setRunning(false);
 }
 
-/**
- * Restart the project
- */
 async function restartProject(): Promise<void> {
-	if (currentRunConfig) {
-		await terminalRunner.restart(currentRunConfig);
+	if (!currentRunConfig) {
+		await runProject();
+		return;
 	}
+	const started = await terminalRunner.restart(currentRunConfig);
+	statusBarManager.setRunning(started);
 }
 
-/**
- * Show detailed project information
- */
 async function showProjectInfo(): Promise<void> {
 	if (!currentProject) {
 		await detectProject(true);
@@ -212,7 +362,7 @@ async function showProjectInfo(): Promise<void> {
 
 	if (currentRunConfig?.single) {
 		items.push({
-			label: `Command: ${currentRunConfig.single.command}`,
+			label: `Command: ${currentRunConfig.single.command || 'Built-in Live Server'}`,
 			description: currentRunConfig.single.label,
 		});
 	}
@@ -241,7 +391,7 @@ async function showProjectInfo(): Promise<void> {
 		},
 		{
 			label: '$(refresh) Re-detect Project',
-			description: 'Scan workspace again',
+			description: 'Scan workspace again (clears manual override)',
 		},
 		{
 			label: '$(edit) Select Project Type Manually',
@@ -257,17 +407,14 @@ async function showProjectInfo(): Promise<void> {
 	if (selected?.label === '$(play) Run Project') {
 		await runProject();
 	} else if (selected?.label === '$(refresh) Re-detect Project') {
-		await detectProject(true);
+		await detectProject(true, true);
 	} else if (selected?.label === '$(edit) Select Project Type Manually') {
 		await selectProjectType();
 	}
 }
 
-/**
- * Let user manually select project type
- */
 async function selectProjectType(): Promise<void> {
-	const projectTypes = [
+	const projectTypes: Array<{ label: string; description: string; type: ProjectType }> = [
 		{ label: 'Static HTML', description: 'Plain HTML/CSS/JS files', type: 'static-html' },
 		{ label: 'React + Vite', description: 'React with Vite bundler', type: 'react-vite' },
 		{ label: 'Create React App', description: 'React with CRA', type: 'react-cra' },
@@ -278,12 +425,15 @@ async function selectProjectType(): Promise<void> {
 		{ label: 'Angular', description: 'Angular framework', type: 'angular' },
 		{ label: 'Svelte', description: 'Svelte/SvelteKit', type: 'svelte' },
 		{ label: 'Astro', description: 'Astro framework', type: 'astro' },
+		{ label: 'Remix', description: 'Remix framework', type: 'remix' },
 		{ label: 'Node.js Backend', description: 'Generic Node.js server', type: 'node-backend' },
 		{ label: 'Express.js', description: 'Express web server', type: 'express' },
+		{ label: 'Fastify', description: 'Fastify web server', type: 'fastify' },
 		{ label: 'NestJS', description: 'NestJS framework', type: 'nestjs' },
 		{ label: 'Flask', description: 'Python Flask', type: 'python-flask' },
 		{ label: 'Django', description: 'Python Django', type: 'python-django' },
 		{ label: 'FastAPI', description: 'Python FastAPI', type: 'python-fastapi' },
+		{ label: 'Python App', description: 'Generic Python script', type: 'python-generic' },
 	];
 
 	const selected = await vscode.window.showQuickPick(projectTypes, {
@@ -291,31 +441,52 @@ async function selectProjectType(): Promise<void> {
 		placeHolder: 'Choose your project type',
 	});
 
-	if (selected && currentProject) {
-		const mapper = new CommandMapper();
-		
-		// Update project type
-		currentProject.type = selected.type as any;
-		currentProject.displayName = selected.label;
-		
-		// Get new run config
-		currentRunConfig = mapper.getRunConfig(currentProject);
-		
-		statusBarManager.updateProjectInfo(currentProject);
-		
-		vscode.window.showInformationMessage(
-			`WebRun: Project type set to ${selected.label}`
-		);
+	if (!selected) {
+		return;
 	}
+
+	if (!currentProject) {
+		const rootPath = getActiveWorkspaceRoot();
+		if (!rootPath) {
+			vscode.window.showWarningMessage('WebRun: No workspace folder open');
+			return;
+		}
+		currentProject = {
+			type: selected.type,
+			name: path.basename(rootPath),
+			displayName: selected.label,
+			rootPath,
+			hasPackageJson: false,
+			hasPythonProject: false,
+		};
+	} else {
+		currentProject.type = selected.type;
+		currentProject.displayName = selected.label;
+		currentProject.frontendPath = undefined;
+		currentProject.backendPath = undefined;
+	}
+
+	await extensionContext.workspaceState.update(MANUAL_OVERRIDE_KEY, {
+		type: selected.type,
+		displayName: selected.label,
+	} satisfies ManualOverride);
+
+	currentRunConfig = new CommandMapper().getRunConfig(currentProject);
+	if (getConfig().get<boolean>('showStatusBar', true)) {
+		statusBarManager.updateProjectInfo(currentProject);
+	}
+
+	vscode.window.showInformationMessage(
+		`WebRun: Project type set to ${selected.label}`
+	);
 }
 
 export function deactivate() {
-	// Clear any pending debounce timers
 	if (detectionDebounceTimer) {
 		clearTimeout(detectionDebounceTimer);
 		detectionDebounceTimer = undefined;
 	}
-	
+
 	if (terminalRunner) {
 		terminalRunner.dispose();
 	}

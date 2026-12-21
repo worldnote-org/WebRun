@@ -1,10 +1,14 @@
 {
   "name": "webrun",
-  "displayName": "WebRun - One-Click Dev Server",
+  "displayName": "WebRun – One-Click Dev Server & Live Preview",
   "publisher": "codewithmishu",
   "version": "1.0.0",
-  "description": "🚀 One-click dev server for any project! Auto-detects React, Vue, Next.js, Node.js, Python, and more. No more terminal commands!",
+  "description": "One-click dev server for any project. Auto-detects React, Vue, Next.js, Node.js, Python, static HTML, and fullstack apps.",
   "icon": "images/icon.png",
+  "galleryBanner": {
+    "color": "#1E1E2E",
+    "theme": "dark"
+  },
   "repository": {
     "type": "git",
     "url": "https://github.com/codewithmishu/WebRun.git"
@@ -15,16 +19,18 @@
   "homepage": "https://github.com/codewithmishu/WebRun#readme",
   "license": "MIT",
   "engines": {
-    "vscode": "^1.108.0"
+    "vscode": "^1.85.0"
   },
   "categories": [
     "Other",
-    "Programming Languages",
-    "Debuggers"
+    "Programming Languages"
   ],
   "keywords": [
     "dev server",
     "live server",
+    "live preview",
+    "html preview",
+    "auto reload",
     "react",
     "vue",
     "nextjs",
@@ -72,25 +78,31 @@
         "command": "webrun.selectProjectType",
         "title": "WebRun: Select Project Type Manually",
         "icon": "$(edit)"
+      },
+      {
+        "command": "webrun.openFile",
+        "title": "Open with WebRun",
+        "icon": "$(globe)"
       }
     ],
     "keybindings": [
       {
         "command": "webrun.run",
-        "key": "ctrl+shift+r",
-        "mac": "cmd+shift+r",
-        "when": "!terminalFocus"
+        "key": "ctrl+alt+r",
+        "mac": "cmd+alt+r",
+        "when": "workspaceFolderCount > 0 && !terminalFocus"
       },
       {
         "command": "webrun.stop",
-        "key": "ctrl+shift+s",
-        "mac": "cmd+shift+s",
-        "when": "!terminalFocus"
+        "key": "ctrl+alt+s",
+        "mac": "cmd+alt+s",
+        "when": "workspaceFolderCount > 0 && !terminalFocus"
       },
       {
         "command": "webrun.restart",
         "key": "ctrl+shift+alt+r",
-        "mac": "cmd+shift+alt+r"
+        "mac": "cmd+shift+alt+r",
+        "when": "workspaceFolderCount > 0 && !terminalFocus"
       }
     ],
     "menus": {
@@ -123,7 +135,22 @@
       "editor/title/run": [
         {
           "command": "webrun.run",
-          "group": "navigation"
+          "group": "navigation",
+          "when": "workspaceFolderCount > 0 && resourceExtname =~ /\\.(html|htm|js|jsx|ts|tsx|vue|svelte|astro|py|json)$/"
+        }
+      ],
+      "explorer/context": [
+        {
+          "command": "webrun.openFile",
+          "group": "navigation",
+          "when": "resourceExtname =~ /\\.(html|htm)$/"
+        }
+      ],
+      "editor/context": [
+        {
+          "command": "webrun.openFile",
+          "group": "navigation",
+          "when": "resourceExtname =~ /\\.(html|htm)$/"
         }
       ]
     },
@@ -134,6 +161,21 @@
           "type": "number",
           "default": 5500,
           "description": "Port number for static HTML live server"
+        },
+        "webrun.openIn": {
+          "type": "string",
+          "enum": [
+            "external",
+            "simpleBrowser",
+            "none"
+          ],
+          "enumDescriptions": [
+            "Open the running server in your default external browser",
+            "Open the running server inside VS Code's Simple Browser",
+            "Do not open a browser automatically"
+          ],
+          "default": "external",
+          "description": "Where to open the app when the server starts"
         },
         "webrun.autoDetect": {
           "type": "boolean",
