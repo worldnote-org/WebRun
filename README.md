@@ -1,6 +1,6 @@
 # WebRun 🚀
 
-> **WorldNote migration:** This project is maintained by [WorldNote](https://worldnote.in). The replacement extension ID is `worldnote.webrun` (release pending). Until it is published, use the [existing VS Code Marketplace listing](https://marketplace.visualstudio.com/items?itemName=codewithmishu.webrun). After the replacement is available, install it and disable or uninstall the legacy extension to avoid duplicate commands. Your existing settings keys are retained; extension-specific stored state may require migration.
+> **WorldNote migration:** This project is maintained by [WorldNote](https://worldnote.in). The WorldNote edition uses the extension ID `worldnote.webrun`, replacing [`codewithmishu.webrun`](https://marketplace.visualstudio.com/items?itemName=codewithmishu.webrun). When installing the WorldNote edition, disable or uninstall the legacy extension to avoid duplicate commands. Existing settings keys are retained; extension-specific stored state may require migration.
 
 
 **One-click dev server for any project!**
