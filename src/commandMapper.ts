@@ -1,5 +1,5 @@
 /**
- * WebRun - Command Mapper
+ * WorldNote Launch - Command Mapper
  * Maps detected project types to appropriate run commands
  */
 
@@ -506,7 +506,7 @@ export class CommandMapper {
     }
 
     return {
-      command: 'echo "WebRun: Could not detect project type. Please configure manually."',
+      command: 'echo "WorldNote Launch: Could not detect project type. Please configure manually."',
       label: 'Unknown',
       cwd: rootPath,
     };

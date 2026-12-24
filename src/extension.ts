@@ -1,5 +1,5 @@
 /**
- * WebRun - VS Code Extension
+ * WorldNote Launch - VS Code Extension
  * Auto-detect project types and run dev servers with one click
  */
 
@@ -144,7 +144,7 @@ async function detectProject(
 
 	if (!rootPath) {
 		if (showMessage) {
-			vscode.window.showWarningMessage('WebRun: No workspace folder open');
+			vscode.window.showWarningMessage('WorldNote Launch: No workspace folder open');
 		}
 		currentProject = null;
 		currentRunConfig = null;
@@ -179,20 +179,20 @@ async function detectProject(
 		if (showMessage) {
 			if (currentProject.type !== 'unknown') {
 				vscode.window.showInformationMessage(
-					`WebRun: Detected ${currentProject.displayName} project`
+					`WorldNote Launch: Detected ${currentProject.displayName} project`
 				);
 			} else {
 				vscode.window.showWarningMessage(
-					'WebRun: Could not detect project type. Click the status bar to select manually.'
+					'WorldNote Launch: Could not detect project type. Click the status bar to select manually.'
 				);
 			}
 		}
 
 		return { project: currentProject, runConfig: currentRunConfig };
 	} catch (error) {
-		console.error('WebRun detection error:', error);
+		console.error('WorldNote Launch detection error:', error);
 		if (showMessage) {
-			vscode.window.showErrorMessage('WebRun: Error detecting project type');
+			vscode.window.showErrorMessage('WorldNote Launch: Error detecting project type');
 		}
 		return null;
 	}
@@ -224,7 +224,7 @@ async function withMissingDepsInstall(config: RunConfig): Promise<RunConfig | nu
 	}
 
 	const choice = await vscode.window.showWarningMessage(
-		'WebRun: node_modules is missing. Install dependencies before starting?',
+		'WorldNote Launch: node_modules is missing. Install dependencies before starting?',
 		'Install & Run',
 		'Run Anyway',
 		'Cancel'
@@ -259,7 +259,7 @@ async function withMissingDepsInstall(config: RunConfig): Promise<RunConfig | nu
 async function openHtmlFile(uri?: vscode.Uri): Promise<void> {
 	const targetUri = uri ?? vscode.window.activeTextEditor?.document.uri;
 	if (!targetUri) {
-		vscode.window.showWarningMessage('WebRun: No HTML file selected');
+		vscode.window.showWarningMessage('WorldNote Launch: No HTML file selected');
 		return;
 	}
 
@@ -292,14 +292,14 @@ async function runProject(): Promise<void> {
 	if (!currentProject || !currentRunConfig) {
 		const result = await detectProject();
 		if (!result) {
-			vscode.window.showErrorMessage('WebRun: No project detected');
+			vscode.window.showErrorMessage('WorldNote Launch: No project detected');
 			return;
 		}
 	}
 
 	if (currentProject?.type === 'unknown') {
 		const result = await vscode.window.showWarningMessage(
-			'WebRun: Could not detect project type. Would you like to select manually?',
+			'WorldNote Launch: Could not detect project type. Would you like to select manually?',
 			'Select Project Type',
 			'Cancel'
 		);
@@ -400,7 +400,7 @@ async function showProjectInfo(): Promise<void> {
 	);
 
 	const selected = await vscode.window.showQuickPick(items, {
-		title: 'WebRun - Project Info',
+		title: 'WorldNote Launch - Project Info',
 		placeHolder: 'Select an action',
 	});
 
@@ -437,7 +437,7 @@ async function selectProjectType(): Promise<void> {
 	];
 
 	const selected = await vscode.window.showQuickPick(projectTypes, {
-		title: 'WebRun - Select Project Type',
+		title: 'WorldNote Launch - Select Project Type',
 		placeHolder: 'Choose your project type',
 	});
 
@@ -448,7 +448,7 @@ async function selectProjectType(): Promise<void> {
 	if (!currentProject) {
 		const rootPath = getActiveWorkspaceRoot();
 		if (!rootPath) {
-			vscode.window.showWarningMessage('WebRun: No workspace folder open');
+			vscode.window.showWarningMessage('WorldNote Launch: No workspace folder open');
 			return;
 		}
 		currentProject = {
@@ -477,7 +477,7 @@ async function selectProjectType(): Promise<void> {
 	}
 
 	vscode.window.showInformationMessage(
-		`WebRun: Project type set to ${selected.label}`
+		`WorldNote Launch: Project type set to ${selected.label}`
 	);
 }
 

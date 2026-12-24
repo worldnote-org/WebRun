@@ -1,17 +1,17 @@
-# WebRun 🚀
+# WorldNote Launch 🚀
 
-> **WorldNote migration:** This project is maintained by [WorldNote](https://worldnote.in). The WorldNote edition uses the extension ID `worldnote.webrun`, replacing [`codewithmishu.webrun`](https://marketplace.visualstudio.com/items?itemName=codewithmishu.webrun). When installing the WorldNote edition, disable or uninstall the legacy extension to avoid duplicate commands. Existing settings keys are retained; extension-specific stored state may require migration.
+> **WorldNote migration:** WorldNote Launch (formerly WebRun) is maintained by [WorldNote](https://worldnote.in). The WorldNote edition uses the extension ID `worldnote.worldnote-launch`, replacing [`codewithmishu.webrun`](https://marketplace.visualstudio.com/items?itemName=codewithmishu.webrun). [Install the WorldNote edition](https://marketplace.visualstudio.com/items?itemName=worldnote.worldnote-launch). When installing the WorldNote edition, disable or uninstall the legacy extension to avoid duplicate commands. Existing settings keys are retained; extension-specific stored state may require migration.
 
 
 **One-click dev server for any project!**
 
-WebRun automatically detects your project type and runs the appropriate development server with a single click. No more remembering commands or switching between terminals.
+WorldNote Launch automatically detects your project type and runs the appropriate development server with a single click. No more remembering commands or switching between terminals.
 
-![WebRun](images/icon.png)
+![WorldNote Launch](images/icon.png)
 
-### Why WebRun?
+### Why WorldNote Launch?
 
-| Feature | WebRun | Live Server | Live Preview | Code Runner |
+| Feature | WorldNote Launch | Live Server | Live Preview | Code Runner |
 |---------|--------|-------------|--------------|-------------|
 | Static HTML live reload + right-click open | ✅ | ✅ | ✅ | ❌ |
 | Built-in VS Code Simple Browser preview | ✅ | ❌ | ✅ | ❌ |
@@ -24,7 +24,7 @@ WebRun automatically detects your project type and runs the appropriate developm
 ## ✨ Features
 
 ### 🔍 Auto-Detection
-WebRun intelligently scans your workspace to detect:
+WorldNote Launch intelligently scans your workspace to detect:
 - **package.json** - Dependencies and scripts
 - **Config files** - vite.config, next.config, angular.json, etc.
 - **Folder structure** - Fullstack project layouts
@@ -60,7 +60,7 @@ WebRun intelligently scans your workspace to detect:
 ### From VS Code Marketplace
 1. Open VS Code
 2. Go to Extensions (`Ctrl+Shift+X`)
-3. Search for "WebRun"
+3. Search for "WorldNote Launch"
 4. Click Install
 
 ### From VSIX File
@@ -72,18 +72,18 @@ WebRun intelligently scans your workspace to detect:
 ## 🚀 Usage
 
 1. **Open a project folder** in VS Code
-2. WebRun automatically detects the project type
-3. Click the **▶️ WebRun** button in the status bar
+2. WorldNote Launch automatically detects the project type
+3. Click the **▶️ WorldNote Launch** button in the status bar
 4. Your dev server starts in the integrated terminal!
 
 ### Command Palette Commands
 
-- `WebRun: Start Dev Server` - Start the development server
-- `WebRun: Stop Server` - Stop running servers
-- `WebRun: Restart Server` - Restart the server
-- `WebRun: Detect Project Type` - Re-scan the workspace
-- `WebRun: Show Project Info` - View detected project details
-- `WebRun: Select Project Type Manually` - Override auto-detection
+- `WorldNote Launch: Start Dev Server` - Start the development server
+- `WorldNote Launch: Stop Server` - Stop running servers
+- `WorldNote Launch: Restart Server` - Restart the server
+- `WorldNote Launch: Detect Project Type` - Re-scan the workspace
+- `WorldNote Launch: Show Project Info` - View detected project details
+- `WorldNote Launch: Select Project Type Manually` - Override auto-detection
 
 ## ⚙️ Configuration
 
@@ -142,7 +142,7 @@ Add these settings to your VS Code settings:
 
 ### Fullstack Projects
 
-WebRun detects common fullstack structures:
+WorldNote Launch detects common fullstack structures:
 - `frontend/` + `backend/`
 - `client/` + `server/`
 - `web/` + `api/`

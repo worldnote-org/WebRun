@@ -1,5 +1,5 @@
 /**
- * WebRun - Project Types and Interfaces
+ * WorldNote Launch - Project Types and Interfaces
  */
 
 export type ProjectType =
@@ -43,7 +43,7 @@ export interface CommandConfig {
   port?: number;
   autoOpen?: boolean;
   activeFile?: string; // The specific file to open in browser (for static HTML)
-  useBuiltInServer?: boolean; // Use WebRun's built-in live server instead of terminal command
+  useBuiltInServer?: boolean; // Use WorldNote Launch's built-in live server instead of terminal command
 }
 
 export interface RunConfig {

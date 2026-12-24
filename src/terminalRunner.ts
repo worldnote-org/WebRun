@@ -1,5 +1,5 @@
 /**
- * WebRun - Terminal Runner
+ * WorldNote Launch - Terminal Runner
  * Manages terminal creation, reuse, command execution, and port readiness polling
  */
 
@@ -8,9 +8,9 @@ import * as net from 'net';
 import { CommandConfig, RunConfig } from './types';
 import { LiveServer } from './liveServer';
 
-const TERMINAL_NAME = 'WebRun';
-const TERMINAL_NAME_FRONTEND = 'WebRun: Frontend';
-const TERMINAL_NAME_BACKEND = 'WebRun: Backend';
+const TERMINAL_NAME = 'WorldNote Launch';
+const TERMINAL_NAME_FRONTEND = 'WorldNote Launch: Frontend';
+const TERMINAL_NAME_BACKEND = 'WorldNote Launch: Backend';
 
 /**
  * Poll localhost on `port` until a TCP connection succeeds or `timeoutMs` elapses.
@@ -113,7 +113,7 @@ export class TerminalRunner {
     terminal.sendText(command.command);
     terminal.show();
 
-    vscode.window.showInformationMessage(`WebRun: Starting ${command.label}...`);
+    vscode.window.showInformationMessage(`WorldNote Launch: Starting ${command.label}...`);
 
     if (command.autoOpen && command.port) {
       const timeout = this.getServerStartTimeout(command.label);
@@ -153,12 +153,12 @@ export class TerminalRunner {
     try {
       const url = await server.start(command.activeFile);
       this.liveServer = server;
-      vscode.window.showInformationMessage(`WebRun: Live Server running at ${url}`);
+      vscode.window.showInformationMessage(`WorldNote Launch: Live Server running at ${url}`);
       await this.openUrl(url);
       return true;
     } catch (error) {
       await server.stop();
-      vscode.window.showErrorMessage(`WebRun: Failed to start server - ${error}`);
+      vscode.window.showErrorMessage(`WorldNote Launch: Failed to start server - ${error}`);
       return false;
     }
   }
@@ -199,7 +199,7 @@ export class TerminalRunner {
     frontendTerminal.show();
 
     vscode.window.showInformationMessage(
-      `WebRun: Starting ${backend.label} and ${frontend.label}...`
+      `WorldNote Launch: Starting ${backend.label} and ${frontend.label}...`
     );
 
     if (frontend.autoOpen && frontend.port) {
@@ -232,7 +232,7 @@ export class TerminalRunner {
     try {
       await this.openUrl(url);
     } catch (error) {
-      console.error('WebRun: Failed to open browser', error);
+      console.error('WorldNote Launch: Failed to open browser', error);
       this.browserOpenedForPort.delete(port);
     }
   }
@@ -250,7 +250,7 @@ export class TerminalRunner {
     }
 
     this.browserOpenedForPort.clear();
-    vscode.window.showInformationMessage('WebRun: Stopped all servers');
+    vscode.window.showInformationMessage('WorldNote Launch: Stopped all servers');
   }
 
   async restart(config: RunConfig): Promise<boolean> {
@@ -271,7 +271,7 @@ export class TerminalRunner {
       terminal = vscode.window.createTerminal({
         name,
         cwd,
-        message: `WebRun Terminal - ${name}`,
+        message: `WorldNote Launch Terminal - ${name}`,
       });
       this.terminals.set(name, terminal);
     }

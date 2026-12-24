@@ -13,7 +13,7 @@ function withTempDir(fn: (dir: string) => void | Promise<void>): Promise<void> {
 	});
 }
 
-suite('WebRun Core Suite', () => {
+suite('WorldNote Launch Core Suite', () => {
 	test('resolveSafePath blocks traversal and sibling prefix bypass', () => {
 		const root = path.join(os.tmpdir(), 'webrun-root');
 		assert.strictEqual(resolveSafePath(root, '/../../etc/passwd'), null);

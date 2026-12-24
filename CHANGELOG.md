@@ -1,5 +1,10 @@
 # Change Log
 
+## WorldNote edition — 1.0.0
+
+- Relaunched WebRun as WorldNote Launch under `worldnote.worldnote-launch`.
+- Existing command IDs and settings keys are retained. Legacy extension users should disable or uninstall the previous edition before switching.
+
 All notable changes to the "WebRun" extension will be documented in this file.
 
 ## [1.0.0] - 2026-02-04

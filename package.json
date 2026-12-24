@@ -1,6 +1,6 @@
 {
-  "name": "webrun",
-  "displayName": "WebRun – One-Click Dev Server & Live Preview",
+  "name": "worldnote-launch",
+  "displayName": "WorldNote Launch",
   "publisher": "worldnote",
   "version": "1.0.0",
   "description": "One-click dev server for any project. Auto-detects React, Vue, Next.js, Node.js, Python, static HTML, and fullstack apps.",
@@ -51,37 +51,37 @@
     "commands": [
       {
         "command": "webrun.run",
-        "title": "WebRun: Start Dev Server",
+        "title": "WorldNote Launch: Start Dev Server",
         "icon": "$(play)"
       },
       {
         "command": "webrun.stop",
-        "title": "WebRun: Stop Server",
+        "title": "WorldNote Launch: Stop Server",
         "icon": "$(debug-stop)"
       },
       {
         "command": "webrun.restart",
-        "title": "WebRun: Restart Server",
+        "title": "WorldNote Launch: Restart Server",
         "icon": "$(debug-restart)"
       },
       {
         "command": "webrun.detect",
-        "title": "WebRun: Detect Project Type",
+        "title": "WorldNote Launch: Detect Project Type",
         "icon": "$(search)"
       },
       {
         "command": "webrun.showProjectInfo",
-        "title": "WebRun: Show Project Info",
+        "title": "WorldNote Launch: Show Project Info",
         "icon": "$(info)"
       },
       {
         "command": "webrun.selectProjectType",
-        "title": "WebRun: Select Project Type Manually",
+        "title": "WorldNote Launch: Select Project Type Manually",
         "icon": "$(edit)"
       },
       {
         "command": "webrun.openFile",
-        "title": "Open with WebRun",
+        "title": "Open with WorldNote Launch",
         "icon": "$(globe)"
       }
     ],
@@ -155,7 +155,7 @@
       ]
     },
     "configuration": {
-      "title": "WebRun",
+      "title": "WorldNote Launch",
       "properties": {
         "webrun.liveServerPort": {
           "type": "number",
@@ -185,7 +185,7 @@
         "webrun.showStatusBar": {
           "type": "boolean",
           "default": true,
-          "description": "Show WebRun button in status bar"
+          "description": "Show WorldNote Launch button in status bar"
         },
         "webrun.customCommands": {
           "type": "object",

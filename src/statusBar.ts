@@ -1,5 +1,5 @@
 /**
- * WebRun - Status Bar Manager
+ * WorldNote Launch - Status Bar Manager
  * Creates and manages the status bar button
  */
 
@@ -20,7 +20,7 @@ export class StatusBarManager {
       100
     );
     this.statusBarItem.command = 'webrun.run';
-    this.statusBarItem.tooltip = 'WebRun: Start Dev Server';
+    this.statusBarItem.tooltip = 'WorldNote Launch: Start Dev Server';
     this.updateRunButton();
 
     // Create stop button
@@ -31,7 +31,7 @@ export class StatusBarManager {
     );
     this.stopStatusBarItem.command = 'webrun.stop';
     this.stopStatusBarItem.text = '$(debug-stop)';
-    this.stopStatusBarItem.tooltip = 'WebRun: Stop Server';
+    this.stopStatusBarItem.tooltip = 'WorldNote Launch: Stop Server';
     this.stopStatusBarItem.backgroundColor = new vscode.ThemeColor(
       'statusBarItem.errorBackground'
     );
@@ -67,12 +67,12 @@ export class StatusBarManager {
    */
   private updateRunButton(): void {
     if (this.isRunning) {
-      this.statusBarItem.text = '$(sync~spin) WebRun';
-      this.statusBarItem.tooltip = 'WebRun: Server Running (Click to restart)';
+      this.statusBarItem.text = '$(sync~spin) WorldNote Launch';
+      this.statusBarItem.tooltip = 'WorldNote Launch: Server Running (Click to restart)';
       this.statusBarItem.command = 'webrun.restart';
     } else {
-      this.statusBarItem.text = '$(play) WebRun';
-      this.statusBarItem.tooltip = 'WebRun: Start Dev Server';
+      this.statusBarItem.text = '$(play) WorldNote Launch';
+      this.statusBarItem.tooltip = 'WorldNote Launch: Start Dev Server';
       this.statusBarItem.command = 'webrun.run';
     }
   }

@@ -1,5 +1,5 @@
 /**
- * WebRun - Project Type Detector
+ * WorldNote Launch - Project Type Detector
  * Scans workspace to detect project type from package.json, config files, and folder structure
  */
 

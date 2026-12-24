@@ -1,5 +1,5 @@
 /**
- * WebRun - Live Server
+ * WorldNote Launch - Live Server
  * Custom live server with auto-refresh for static HTML projects
  */
 
