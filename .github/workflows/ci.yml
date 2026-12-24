@@ -18,3 +18,10 @@ jobs:
       - run: npm ci
       - run: npm run package
       - run: npm run compile-tests
+      - name: Package VSIX
+        run: npm exec --yes --package=@vscode/vsce -- vsce package --no-dependencies --out extension.vsix
+      - uses: actions/upload-artifact@v4
+        with:
+          name: extension-vsix
+          path: extension.vsix
+          if-no-files-found: error
