@@ -1,25 +1,28 @@
-# WorldNote Launch 🚀
+# WorldNote Launch
+
+Start your project's development server directly in VS Code. WorldNote Launch detects supported frameworks, uses the appropriate package manager, and starts static sites or full-stack apps from one place.
+
+[Install from VS Code Marketplace](https://marketplace.visualstudio.com/items?itemName=worldnote.worldnote-launch) · [Report an issue](https://github.com/worldnote-org/worldnote-launch/issues) · [WorldNote](https://worldnote.in)
+
+```bash
+code --install-extension worldnote.worldnote-launch
+```
 
 > **WorldNote migration:** WorldNote Launch (formerly WebRun) is maintained by [WorldNote](https://worldnote.in). The WorldNote edition uses the extension ID `worldnote.worldnote-launch`, replacing [`codewithmishu.webrun`](https://marketplace.visualstudio.com/items?itemName=codewithmishu.webrun). [Install the WorldNote edition](https://marketplace.visualstudio.com/items?itemName=worldnote.worldnote-launch). When installing the WorldNote edition, disable or uninstall the legacy extension to avoid duplicate commands. Existing settings keys are retained; extension-specific stored state may require migration.
 
 
-**One-click dev server for any project!**
+**One-click development server for supported project types.**
 
 WorldNote Launch automatically detects your project type and runs the appropriate development server with a single click. No more remembering commands or switching between terminals.
 
 ![WorldNote Launch](images/icon.png)
 
-### Why WorldNote Launch?
+### When to use WorldNote Launch
 
-| Feature | WorldNote Launch | Live Server | Live Preview | Code Runner |
-|---------|--------|-------------|--------------|-------------|
-| Static HTML live reload + right-click open | ✅ | ✅ | ✅ | ❌ |
-| Built-in VS Code Simple Browser preview | ✅ | ❌ | ✅ | ❌ |
-| Auto-detects React, Vue, Next.js, Django, FastAPI, etc. | ✅ | ❌ | ❌ | ❌ |
-| Fullstack dual-terminal (frontend + backend) | ✅ | ❌ | ❌ | ❌ |
-| Lockfile-aware (`npm`, `pnpm`, `yarn`, `bun`) | ✅ | ❌ | ❌ | ❌ |
-| Python venv / Conda auto-activation | ✅ | ❌ | ❌ | ❌ |
-| Missing `node_modules` install prompt | ✅ | ❌ | ❌ | ❌ |
+- Preview static HTML, CSS and JavaScript with live reload.
+- Start supported frontend or backend frameworks without memorizing every project command.
+- Launch frontend and backend servers in separate terminals for detected full-stack projects.
+- Use lockfile-aware package managers and the built-in browser preview where supported.
 
 ## ✨ Features
 
@@ -172,3 +175,9 @@ This project is licensed under the MIT License - see the [LICENSE](LICENSE) file
 ---
 
 **Made with ❤️ for developers who just want to run their code!**
+
+## More WorldNote developer tools
+
+- [WorldNote Commit](https://marketplace.visualstudio.com/items?itemName=worldnote.worldnote-commit)
+- [WorldNote Theme](https://marketplace.visualstudio.com/items?itemName=worldnote.worldnote-theme)
+- [WorldNote Tunnel](https://marketplace.visualstudio.com/items?itemName=worldnote.worldnote-tunnel)

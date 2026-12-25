@@ -1,5 +1,10 @@
 # Change Log
 
+## 1.0.1
+
+- Improve Marketplace description, relevant search keywords, installation guidance and product documentation.
+- Clarify behavior and limitations; no changes to runtime functionality or extension IDs.
+
 ## WorldNote edition — 1.0.0
 
 - Relaunched WebRun as WorldNote Launch under `worldnote.worldnote-launch`.
