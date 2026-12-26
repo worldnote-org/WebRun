@@ -1,0 +1,123 @@
+name: Publish Open VSX
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - .github/workflows/publish-openvsx.yml
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Exact package.json version to release'
+        required: true
+        type: string
+      publish:
+        description: 'Publish to Open VSX (unchecked = build only)'
+        required: true
+        default: false
+        type: boolean
+      authentication:
+        description: 'Bootstrap first release with PAT; use trusted for later releases'
+        required: true
+        default: trusted
+        type: choice
+        options:
+          - trusted
+          - bootstrap
+
+permissions:
+  contents: read
+
+concurrency:
+  group: open-vsx-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Validate source identity
+        env:
+          EXPECTED_VERSION: ${{ inputs.version }}
+        run: |
+          node -e 'const p=require("./package.json"); if(p.publisher!=="worldnote" || p.name!=="worldnote-launch") throw new Error("Unexpected extension ID"); if(process.env.EXPECTED_VERSION && p.version!==process.env.EXPECTED_VERSION) throw new Error("Version mismatch"); console.log(p.publisher+"."+p.name+"@"+p.version)'
+      - run: npm ci
+      - name: Set Open VSX namespace in ephemeral checkout
+        run: |
+          node -e 'const fs=require("node:fs");const p=JSON.parse(fs.readFileSync("package.json","utf8"));p.publisher="WorldNote";fs.writeFileSync("package.json",JSON.stringify(p,null,2)+"\n")'
+      - name: Build and package Open VSX extension
+        run: npm exec --yes --package=@vscode/vsce@4.1.1 -- vsce package --no-dependencies --out "$RUNNER_TEMP/open-vsx-extension.vsix"
+      - name: Validate packaged metadata
+        env:
+          EXPECTED_VERSION: ${{ inputs.version }}
+        run: |
+          python3 - <<'PY'
+          import json, os, zipfile, xml.etree.ElementTree as ET
+          from pathlib import Path
+          p = Path(os.environ["RUNNER_TEMP"]) / "open-vsx-extension.vsix"
+          source = json.loads(Path("package.json").read_text())
+          with zipfile.ZipFile(p) as z:
+              manifest = json.loads(z.read("extension/package.json"))
+              assert manifest["publisher"] == "WorldNote", "Incorrect namespace case"
+              assert manifest["name"] == "worldnote-launch", "Incorrect extension name"
+              assert manifest["version"] == source["version"], "Incorrect version"
+              assert not os.environ.get("EXPECTED_VERSION") or manifest["version"] == os.environ["EXPECTED_VERSION"], "Version mismatch"
+              root = ET.fromstring(z.read("extension.vsixmanifest"))
+              identity = next(e for e in root.iter() if e.tag.split("}")[-1] == "Identity")
+              assert identity.get("Publisher") == "WorldNote", "Incorrect VSIX publisher"
+              assert identity.get("Id") == "worldnote-launch", "Incorrect VSIX extension ID"
+              assert identity.get("Version") == source["version"], "Incorrect VSIX version"
+              for name in z.namelist():
+                  parts = name.split("/")
+                  if ".git" in parts or any(part in (".env", ".env.local", ".npmrc", "id_rsa", "id_ed25519") for part in parts):
+                      raise ValueError("Potential sensitive file included: " + name)
+              assert z.testzip() is None, "Corrupt ZIP entry"
+          print(f'Validated WorldNote.{manifest["name"]}@{manifest["version"]}')
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: open-vsx-vsix
+          path: ${{ runner.temp }}/open-vsx-extension.vsix
+          if-no-files-found: error
+          retention-days: 14
+
+  publish-bootstrap:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.publish == true && inputs.version != '' && inputs.authentication == 'bootstrap'
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/download-artifact@v4
+        with:
+          name: open-vsx-vsix
+      - name: Publish initial release using Open VSX token
+        env:
+          OVSX_PAT: ${{ secrets.OVSX_PAT }}
+        run: |
+          test -n "$OVSX_PAT" || { echo "OVSX_PAT Actions secret is missing"; exit 1; }
+          npm exec --yes --package=ovsx@1.5.0 -- ovsx publish open-vsx-extension.vsix
+
+  publish-trusted:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.publish == true && inputs.version != '' && inputs.authentication == 'trusted'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/download-artifact@v4
+        with:
+          name: open-vsx-vsix
+      - name: Publish with Open VSX Trusted Publishing
+        run: npm exec --yes --package=ovsx@1.5.0 -- ovsx publish open-vsx-extension.vsix --trusted-publishing
